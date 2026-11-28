@@ -132,8 +132,8 @@ const save=async()=>{
 };
 const T=()=>S.teams[S.active];
 let BR=[],MP=[],tab="partidos",rivalSel="",draft={mine:[],theirs:[],myBans:[],theirBans:[]},bq="",mapFilter="todos",selectedMap="";
-let scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]},scoutPending=[],scoutTeamFilter="";
-let scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:POOL.Bounty[0],result:"1"};
+let scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]},scoutTeamFilter="";
+let scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:"",score:"2-0"};
 const LIM={mine:3,theirs:3,myBans:5,theirBans:5,scoutMine:3,scoutTheirs:3,scoutMyBans:5,scoutTheirBans:5};
 const brOf=n=>BR.find(b=>b.name===n),brImg=n=>{const b=brOf(n);return b?(b.imageUrl2||b.imageUrl):""};
 const safeUrl=s=>{try{const u=new URL(String(s||""));return["https:","http:"].includes(u.protocol)?u.href:""}catch{return""}};
@@ -154,6 +154,14 @@ function aggSets(ms,fn){const o={};ms.forEach(m=>fn(m).forEach(k=>{o[k]??={n:0,w
 const teamGames=(series=T().matches||[])=>series.flatMap(s=>Array.isArray(s.games)?s.games.map((g,i)=>({...s.draft,...g,id:`${s.id}:${i}`,seriesId:s.id,date:s.date,rival:s.rival,event:s.event,setsFor:g.win?1:0,setsAgainst:g.win?0:1})): [s]);
 const seriesScore=s=>Array.isArray(s.games)&&s.games.length?[s.games.filter(g=>g.win).length,s.games.filter(g=>!g.win).length]:[setWins(s),setLosses(s)];
 const seriesWon=s=>{const [w,l]=seriesScore(s);return w>l};
+const scoutGames=s=>{
+ if(s.draft){
+  const [w,l]=[Number(s.setsFor)||0,Number(s.setsAgainst)||0];
+  return [...Array(w).fill(true),...Array(l).fill(false)].map((teamWin,i)=>({...s.draft,teamWin,opponent:s.opponent,event:s.event,date:s.date,id:`${s.id}:${i}`}));
+ }
+ return s.drafts||[];
+};
+const scoutScore=s=>s.draft?[Number(s.setsFor)||0,Number(s.setsAgainst)||0]:[(s.drafts||[]).filter(d=>d.teamWin).length,(s.drafts||[]).filter(d=>!d.teamWin).length];
 const rows=o=>Object.entries(o).sort((a,b)=>b[1].n-a[1].n||b[1].w-a[1].w);
 const byWinRate=o=>Object.entries(o).sort((a,b)=>(b[1].n?b[1].w/b[1].n:0)-(a[1].n?a[1].w/a[1].n:0)||b[1].n-a[1].n);
 
@@ -267,39 +275,44 @@ function vScouting(){
  const teams=[...new Set(all.map(s=>s.team).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"es"));
  const activeTeam=scoutTeamFilter||teams[0]||"";
  const series=activeTeam?all.filter(s=>s.team===activeTeam):[];
- const games=series.flatMap(s=>(s.drafts||[]).map(d=>({...d,opponent:s.opponent,event:s.event,date:s.date})));
- const freqTable=(items,label)=>`<table><tr><th>${label}</th><th>Veces</th></tr>${rows(items).map(([n,v])=>`<tr><td>${ic(n)}${esc(n)}</td><td>${v.n}</td></tr>`).join("")||`<tr><td class="m" colspan="2">Sin datos.</td></tr>`}</table>`;
+ const games=series.flatMap(s=>scoutGames(s));
+ const freqTable=(items,label)=>`<table><tr><th>${label}</th><th>Partidos</th></tr>${rows(items).map(([n,v])=>`<tr><td>${ic(n)}${esc(n)}</td><td>${v.n}</td></tr>`).join("")||`<tr><td class="m" colspan="2">Sin datos.</td></tr>`}</table>`;
+ const scoutBanStats=key=>agg(series,s=>{
+  const bans=s.draft?.[key]||(s.drafts||[]).flatMap(d=>d[key]||[]);
+  return [...new Set(bans)];
+ },()=>false);
  const setsWon=games.filter(g=>g.teamWin).length,setsLost=games.length-setsWon;
- const seriesWins=series.filter(s=>(s.drafts||[]).filter(d=>d.teamWin).length>(s.drafts||[]).filter(d=>!d.teamWin).length).length;
- const seriesLosses=series.filter(s=>(s.drafts||[]).filter(d=>d.teamWin).length<(s.drafts||[]).filter(d=>!d.teamWin).length).length;
+ const seriesWins=series.filter(s=>scoutScore(s)[0]>scoutScore(s)[1]).length;
+ const seriesLosses=series.filter(s=>scoutScore(s)[0]<scoutScore(s)[1]).length;
  const oppStats={};
  series.forEach(s=>{
   const o=oppStats[s.opponent]??={series:0,w:0,l:0};
   o.series++;
-  (s.drafts||[]).forEach(d=>d.teamWin?o.w++:o.l++);
+  const [w,l]=scoutScore(s);o.w+=w;o.l+=l;
  });
  const mapOpts=Object.entries(POOL).map(([mode,maps])=>`<optgroup label="${ES[mode]}">${maps.map(map=>`<option value="${esc(map)}" ${scoutForm.map===map?"selected":""}>${esc(map)}</option>`).join("")}</optgroup>`).join("");
- const pendingRows=scoutPending.length?`<table><tr><th>Set</th><th>Mapa</th><th>Resultado equipo observado</th><th>Picks</th><th></th></tr>${scoutPending.map((d,i)=>`<tr><td>${i+1}</td><td>${esc(d.map)}</td><td class="${d.teamWin?"w":"l"}">${d.teamWin?"Ganado":"Perdido"}</td><td>${d.teamPicks.map(n=>ic(n)).join("")}</td><td><button data-scout-draft-del="${i}" aria-label="Quitar set">✕</button></td></tr>`).join("")}</table>`:`<span class="m">Añade los drafts/mapas de la serie.</span>`;
- const history=series.length?`<table><tr><th>Fecha</th><th>Liga/torneo</th><th>Enfrentamiento</th><th>Marcador</th><th>Sets/drafts</th><th></th></tr>${[...series].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>{
-  const w=(s.drafts||[]).filter(d=>d.teamWin).length,l=(s.drafts||[]).length-w;
-  return `<tr><td>${esc(s.date)}</td><td>${esc(s.event||"—")}</td><td>${esc(s.team)} vs ${esc(s.opponent)}</td><td class="${w>l?"w":"l"}"><b>${w}-${l}</b></td><td>${(s.drafts||[]).map(d=>`<div><b>${esc(d.map)} (${d.teamWin?"V":"D"})</b><br><span class="m">Picks: ${d.teamPicks.map(esc).join(", ")||"—"} · Rival: ${d.opponentPicks.map(esc).join(", ")||"—"} · Bans: ${d.teamBans.map(esc).join(", ")||"—"} / ${d.opponentBans.map(esc).join(", ")||"—"}</span></div>`).join("<hr>")}</td><td><button data-scout-del="${esc(s.id)}" aria-label="Eliminar serie">✕</button></td></tr>`;
+ const history=series.length?`<table><tr><th>📅 Fecha</th><th>🏆 Liga/torneo</th><th>⚔️ Enfrentamiento</th><th>📊 Marcador</th><th>🧠 Draft</th><th></th></tr>${[...series].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>{
+  const [w,l]=scoutScore(s),games=scoutGames(s);
+  const detail=s.draft?`<div><b>🗺️ ${esc(s.draft.map)} · ${w+l} sets</b><br><span class="m">🟦 Picks: ${(s.draft.teamPicks||[]).map(esc).join(", ")}<br>🟥 Rival: ${(s.draft.opponentPicks||[]).map(esc).join(", ")}<br>🚫 Bans: ${(s.draft.teamBans||[]).map(esc).join(", ")||"—"} / ${(s.draft.opponentBans||[]).map(esc).join(", ")||"—"}</span></div>`:games.map(d=>`<div><b>🗺️ ${esc(d.map)} · ${d.teamWin?"✅":"❌"}</b><br><span class="m">🟦 ${(d.teamPicks||[]).map(esc).join(", ")||"—"} · 🟥 ${(d.opponentPicks||[]).map(esc).join(", ")||"—"} · 🚫 ${(d.teamBans||[]).map(esc).join(", ")||"—"} / ${(d.opponentBans||[]).map(esc).join(", ")||"—"}</span></div>`).join("<hr>")||`<span class="m">📝 Sin draft registrado</span>`;
+  return `<tr><td>${esc(s.date)}</td><td>${esc(s.event||"—")}</td><td>${esc(s.team)} vs ${esc(s.opponent)}</td><td class="${w>l?"w":"l"}"><b>${w>l?"🏆":"❌"} ${w}-${l}</b></td><td>${detail}</td><td><button data-scout-del="${esc(s.id)}" aria-label="Eliminar serie">✕</button></td></tr>`;
  }).join("")}</table>`:`<span class="m">No hay series registradas para este equipo.</span>`;
- return `<div class="card"><h2>Registrar serie observada</h2><p class="m">Registra cualquier partido de la liga, aunque tu equipo no juegue. El equipo analizado es siempre el primer equipo del enfrentamiento.</p>
- <div class="row"><input type="date" id="sc-date" value="${esc(scoutForm.date)}"><input id="sc-event" placeholder="Liga o torneo (opcional)" value="${esc(scoutForm.event)}">
- <input id="sc-team" list="scout-teams" placeholder="Equipo que analizas" value="${esc(scoutForm.team)}"><datalist id="scout-teams">${teams.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
- <input id="sc-opponent" placeholder="Equipo rival" value="${esc(scoutForm.opponent)}"></div>
- <div class="row" style="margin-top:12px"><select id="sc-map">${mapOpts}</select><select id="sc-result"><option value="1" ${scoutForm.result==="1"?"selected":""}>Set ganado por el equipo analizado</option><option value="0" ${scoutForm.result==="0"?"selected":""}>Set perdido por el equipo analizado</option></select></div>
- <div class="row" style="margin-top:10px;align-items:flex-start"><div><span class="m">Picks del equipo analizado</span>${scoutChips("scoutMine")}</div><div><span class="m">Picks del rival</span>${scoutChips("scoutTheirs")}</div>
- <div><span class="m">Bans del equipo analizado</span>${scoutChips("scoutMyBans")}</div><div><span class="m">Bans del rival</span>${scoutChips("scoutTheirBans")}</div></div>
- <div class="row" style="margin-top:10px"><button id="scout-add-draft">Añadir set/draft</button><button class="p" id="scout-save-series" ${scoutPending.length?"":"disabled"}>Guardar serie (${scoutPending.length} sets)</button></div>
- <div style="margin-top:12px">${pendingRows}</div></div>
- <div class="card"><div class="row"><h2 style="margin:0">Informe de scouting</h2><select id="scout-team-filter"><option value="">Selecciona equipo analizado</option>${teams.map(n=>`<option value="${esc(n)}" ${activeTeam===n?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
- ${activeTeam?`<p class="m">Perfil de ${esc(activeTeam)}. Los sets ganados/perdidos se cuentan individualmente: una serie 2–1 aporta tres resultados, no solo una derrota.</p>
- <div class="kpi"><div><b>${series.length}</b>Series observadas</div><div><b class="w">${seriesWins}</b>Series ganadas</div><div><b class="l">${seriesLosses}</b>Series perdidas</div><div><b>${setsWon}-${setsLost}</b>Sets (G-P)</div><div><b class="${col(setsWon,games.length)}">${wr(setsWon,games.length)}</b>Winrate sets</div></div>
- <div class="card"><h2>Rendimiento por rival</h2>${Object.keys(oppStats).length?`<table><tr><th>Rival</th><th>Series</th><th>Sets G-P</th><th>WR sets</th></tr>${Object.entries(oppStats).sort((a,b)=>b[1].series-a[1].series).map(([n,o])=>`<tr><td>${esc(n)}</td><td>${o.series}</td><td>${o.w}-${o.l}</td><td class="${col(o.w,o.w+o.l)}">${wr(o.w,o.w+o.l)}</td></tr>`).join("")}</table>`:`<span class="m">Sin datos.</span>`}</div>
- <div class="card"><h2>Mapas y picks del equipo observado</h2>${tbl(agg(games,g=>[g.map],g=>g.teamWin),"Mapa",0,byWinRate)}${tbl(agg(games,g=>g.teamPicks,g=>g.teamWin),"Picks de "+esc(activeTeam),0,byWinRate)}${tbl(agg(games,g=>g.opponentPicks,g=>!g.teamWin),"Picks de sus rivales",0,byWinRate)}</div>
- <div class="card"><h2>Patrones de bans</h2><h3>Bans que prioriza ${esc(activeTeam)}</h3>${freqTable(agg(games,g=>g.teamBans,()=>false),"Brawler")}${freqTable(agg(games,g=>g.opponentBans,()=>false),"Bans que recibe")}</div>`:`<p class="m">Registra una serie y selecciona aquí el equipo para ver su perfil competitivo.</p>`}
- </div><div class="card"><h2>Historial de series observadas</h2>${history}</div>`;
+ return `<div class="card"><h2>📝 Registrar serie observada · BO3</h2><p class="m">🗺️ Elige mapa y draft una sola vez. El marcador replica esos picks en cada set.</p>
+ <div class="row"><label for="sc-date">📅 Fecha</label><input type="date" id="sc-date" value="${esc(scoutForm.date)}"><input id="sc-event" placeholder="🏆 Liga o torneo (opcional)" value="${esc(scoutForm.event)}">
+ <input id="sc-team" list="scout-teams" placeholder="🔎 Equipo que analizas" value="${esc(scoutForm.team)}"><datalist id="scout-teams">${teams.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+ <input id="sc-opponent" placeholder="⚔️ Equipo rival" value="${esc(scoutForm.opponent)}">
+ <label for="sc-score" class="m">📊 Marcador</label><select id="sc-score"><option value="2-0" ${scoutForm.score==="2-0"?"selected":""}>🏆 2 - 0</option><option value="2-1" ${scoutForm.score==="2-1"?"selected":""}>🏆 2 - 1</option><option value="1-2" ${scoutForm.score==="1-2"?"selected":""}>❌ 1 - 2</option><option value="0-2" ${scoutForm.score==="0-2"?"selected":""}>❌ 0 - 2</option></select></div>
+ <h3 style="margin:18px 0 6px">🧠 Draft del partido <span class="l">*</span></h3>
+ <div class="row"><label for="sc-map">🗺️ Mapa *</label><select id="sc-map"><option value="">Selecciona un mapa…</option>${mapOpts}</select></div>
+ <div class="row" style="margin-top:10px;align-items:flex-start"><div><span class="m">🟦 Picks del equipo analizado *</span>${scoutChips("scoutMine")}</div><div><span class="m">🟥 Picks del rival *</span>${scoutChips("scoutTheirs")}</div></div>
+ <details id="sc-bans" style="margin-top:10px"><summary class="m" style="cursor:pointer">🚫 Añadir bans (opcional)</summary><div class="row" style="margin-top:8px"><div><span class="m">🟦 Bans del equipo analizado</span>${scoutChips("scoutMyBans")}</div><div><span class="m">🟥 Bans del rival</span>${scoutChips("scoutTheirBans")}</div></div></details>
+ <div class="row" style="margin-top:14px"><button class="p" id="scout-save-series">💾 Guardar serie</button></div></div>
+ <div class="card"><div class="row"><h2 style="margin:0">📊 Informe de scouting</h2><select id="scout-team-filter"><option value="">🔎 Selecciona equipo analizado</option>${teams.map(n=>`<option value="${esc(n)}" ${activeTeam===n?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
+ ${activeTeam?`<p class="m">Perfil de ${esc(activeTeam)}. Los sets ganados/perdidos se cuentan individualmente; el draft único de cada serie se replica según el marcador final.</p>
+ <div class="kpi"><div><b>${series.length}</b>📚 Series</div><div><b class="w">🏆 ${seriesWins}</b>Victorias</div><div><b class="l">❌ ${seriesLosses}</b>Derrotas</div><div><b>🧮 ${setsWon}-${setsLost}</b>Sets (G-P)</div><div><b class="${col(setsWon,games.length)}">🎯 ${wr(setsWon,games.length)}</b>Winrate sets</div></div>
+ <div class="card"><h2>⚔️ Rendimiento por rival</h2>${Object.keys(oppStats).length?`<table><tr><th>Rival</th><th>📚 Series</th><th>🧮 Sets G-P</th><th>🎯 WR sets</th></tr>${Object.entries(oppStats).sort((a,b)=>b[1].series-a[1].series).map(([n,o])=>`<tr><td>⚔️ ${esc(n)}</td><td>${o.series}</td><td>${o.w}-${o.l}</td><td class="${col(o.w,o.w+o.l)}">${wr(o.w,o.w+o.l)}</td></tr>`).join("")}</table>`:`<span class="m">Sin datos.</span>`}</div>
+ <div class="card"><h2>🗺️ Mapas y picks del equipo observado</h2>${tbl(agg(games,g=>[g.map],g=>g.teamWin),"🗺️ Mapa",0,byWinRate)}${tbl(agg(games,g=>g.teamPicks,g=>g.teamWin),"🟦 Picks de "+esc(activeTeam),0,byWinRate)}${tbl(agg(games,g=>g.opponentPicks,g=>!g.teamWin),"🟥 Picks de sus rivales",0,byWinRate)}</div>
+ <div class="card"><h2>🚫 Patrones de bans</h2><h3>🛡️ Bans que prioriza ${esc(activeTeam)}</h3>${freqTable(scoutBanStats("teamBans"),"Brawler")}${freqTable(scoutBanStats("opponentBans"),"🧱 Bans que recibe")}</div>`:`<p class="m">📝 Registra una serie y selecciona aquí el equipo para ver su perfil competitivo.</p>`}
+ </div><div class="card"><h2>🗂️ Historial de series observadas</h2>${history}</div>`;
 }
 function vMaps(){
  if(selectedMap&&POOL[modeOf(selectedMap)])return vMapSheet(selectedMap);
@@ -411,7 +424,7 @@ function openPicker(f){
  draw("");$("#ps").oninput=e=>draw(e.target.value);$("#ps").focus();o.dataset.f=f;
 }
 document.addEventListener("click",e=>{
- const d=e.target.closest("[data-pick],[data-br],[data-map],[data-map-back],[data-map-print],[data-t],[data-add],[data-rm],[data-close],[data-gear-add],[data-sb],[data-del],[data-scout-draft-del],[data-scout-del],[data-retry],#f-save,#scout-add-draft,#scout-save-series");if(!d)return;const D=d.dataset;
+ const d=e.target.closest("[data-pick],[data-br],[data-map],[data-map-back],[data-map-print],[data-t],[data-add],[data-rm],[data-close],[data-gear-add],[data-sb],[data-del],[data-scout-del],[data-retry],#f-save,#scout-save-series");if(!d)return;const D=d.dataset;
  if(D.t){tab=D.t;render()}
  else if("mapBack" in D){selectedMap="";render()}
  else if("mapPrint" in D)window.print()
@@ -430,25 +443,18 @@ document.addEventListener("click",e=>{
   save();openBrawler(D.gearAdd);
  }
  else if(D.sb){T().builds[D.sb]=$("#bd").value;save();closeOverlay()}
- else if("scoutDraftDel" in D){scoutPending.splice(+D.scoutDraftDel,1);keep()}
- else if(d.id==="scout-add-draft"){
-  captureScoutForm();
-  const map=$("#sc-map").value;
-  scoutPending.push({map,mode:modeOf(map),teamWin:$("#sc-result").value==="1",teamPicks:[...scoutDraft.scoutMine],opponentPicks:[...scoutDraft.scoutTheirs],teamBans:[...scoutDraft.scoutMyBans],opponentBans:[...scoutDraft.scoutTheirBans]});
-  scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};
-  keep();
- }
  else if(d.id==="scout-save-series"){
   captureScoutForm();
   if(!scoutForm.team.trim()||!scoutForm.opponent.trim())return alert("Indica el equipo analizado y su rival.");
-  if(!scoutPending.length)return alert("Añade al menos un set/draft a la serie.");
-  const wins=scoutPending.filter(g=>g.teamWin).length,losses=scoutPending.length-wins;
-  if(wins===losses)return alert("La serie está empatada: añade los sets restantes antes de guardarla.");
+  if(!scoutForm.map)return alert("Selecciona el mapa del draft.");
+  if(scoutDraft.scoutMine.length!==LIM.scoutMine||scoutDraft.scoutTheirs.length!==LIM.scoutTheirs)return alert("Completa los tres picks del equipo analizado y los tres del rival.");
+  const [setsFor,setsAgainst]=scoutForm.score.split("-").map(Number);
+  const sharedDraft={map:scoutForm.map,mode:modeOf(scoutForm.map),teamPicks:[...scoutDraft.scoutMine],opponentPicks:[...scoutDraft.scoutTheirs],teamBans:[...scoutDraft.scoutMyBans],opponentBans:[...scoutDraft.scoutTheirBans]};
   T().scouting??=[];
-  T().scouting.push({id:uid(),date:scoutForm.date, event:scoutForm.event.trim(),team:scoutForm.team.trim(),opponent:scoutForm.opponent.trim(),drafts:JSON.parse(JSON.stringify(scoutPending))});
+  T().scouting.push({id:uid(),date:scoutForm.date,event:scoutForm.event.trim(),team:scoutForm.team.trim(),opponent:scoutForm.opponent.trim(),setsFor,setsAgainst,draft:sharedDraft});
   scoutTeamFilter=scoutForm.team.trim();
-  scoutPending=[];scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};
-  scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:scoutForm.team,opponent:"",map:POOL.Bounty[0],result:"1"};
+  scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};
+  scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:scoutForm.team,opponent:"",map:"",score:"2-0"};
   save();render();
  }
  else if(D.scoutDel){if(confirm("¿Eliminar esta serie observada?")){T().scouting=(T().scouting||[]).filter(s=>s.id!==D.scoutDel);save();render()}}
@@ -467,16 +473,17 @@ document.addEventListener("click",e=>{
  }
 });
 function captureScoutForm(){
- if($("#sc-date"))Object.assign(scoutForm,{date:$("#sc-date").value,event:$("#sc-event").value,team:$("#sc-team").value,opponent:$("#sc-opponent").value,map:$("#sc-map").value,result:$("#sc-result").value});
+ if($("#sc-date"))Object.assign(scoutForm,{date:$("#sc-date").value,event:$("#sc-event").value,team:$("#sc-team").value,opponent:$("#sc-opponent").value,map:$("#sc-map").value,score:$("#sc-score").value});
 }
-function keep(){const v={d:$("#f-date")?.value,r:$("#f-rival")?.value,m:$("#f-map")?.value,event:$("#f-event")?.value,score:$("#f-score")?.value,notes:$("#f-notes")?.value,bans:$("#f-bans")?.open};captureScoutForm();render();
- if($("#f-date")){$("#f-date").value=v.d;$("#f-rival").value=v.r;$("#f-map").value=v.m;$("#f-event").value=v.event;$("#f-score").value=v.score;$("#f-notes").value=v.notes;$("#f-bans").open=v.bans}}
+function keep(){const v={d:$("#f-date")?.value,r:$("#f-rival")?.value,m:$("#f-map")?.value,event:$("#f-event")?.value,score:$("#f-score")?.value,notes:$("#f-notes")?.value,bans:$("#f-bans")?.open,scoutBans:$("#sc-bans")?.open};captureScoutForm();render();
+ if($("#f-date")){$("#f-date").value=v.d;$("#f-rival").value=v.r;$("#f-map").value=v.m;$("#f-event").value=v.event;$("#f-score").value=v.score;$("#f-notes").value=v.notes;$("#f-bans").open=v.bans}
+ if($("#sc-date")){$("#sc-bans").open=v.scoutBans}}
 document.addEventListener("change",e=>{
  if(e.target.id==="rsel"){rivalSel=e.target.value;render()}
  if(e.target.id==="mfilter"){mapFilter=e.target.value;render()}
  if(e.target.id==="scout-team-filter"){scoutTeamFilter=e.target.value;render()}
  if(e.target.id==="sc-map")scoutForm.map=e.target.value;
- if(e.target.id==="sc-result")scoutForm.result=e.target.value;
+ if(e.target.id==="sc-score")scoutForm.score=e.target.value;
 });
 $("#ov").addEventListener("click",e=>{if(e.target.id==="ov")closeOverlay()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#ov").hidden)closeOverlay()});
@@ -487,10 +494,10 @@ document.addEventListener("input",e=>{
  if(e.target.id==="sc-team")scoutForm.team=e.target.value;
  if(e.target.id==="sc-opponent")scoutForm.opponent=e.target.value;
 });
-$("#ws").onchange=e=>{S.active=e.target.value;rivalSel="";selectedMap="";draft={mine:[],theirs:[],myBans:[],theirBans:[]};scoutPending=[];scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};scoutTeamFilter="";scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:POOL.Bounty[0],result:"1"};save();render()};
+$("#ws").onchange=e=>{S.active=e.target.value;rivalSel="";selectedMap="";draft={mine:[],theirs:[],myBans:[],theirBans:[]};scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};scoutTeamFilter="";scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:"",score:"2-0"};save();render()};
 $("#nw").onclick=()=>{const n=prompt("Nombre del nuevo equipo / web:");if(!n)return;const id=uid();S.teams[id]={name:n,matches:[],builds:{}};S.active=id;save();render()};
 $("#rn").onclick=()=>{const n=prompt("Nuevo nombre:",T().name);if(n){T().name=n;save();render()}};
-$("#dl").onclick=()=>{if(Object.keys(S.teams).length<2)return alert("Debe existir al menos un equipo");if(confirm(`¿Eliminar "${T().name}" y todos sus partidos?`)){delete S.teams[S.active];S.active=Object.keys(S.teams)[0];draft={mine:[],theirs:[],myBans:[],theirBans:[]};scoutPending=[];scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};scoutTeamFilter="";scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:POOL.Bounty[0],result:"1"};save();render()}};
+$("#dl").onclick=()=>{if(Object.keys(S.teams).length<2)return alert("Debe existir al menos un equipo");if(confirm(`¿Eliminar "${T().name}" y todos sus partidos?`)){delete S.teams[S.active];S.active=Object.keys(S.teams)[0];draft={mine:[],theirs:[],myBans:[],theirBans:[]};scoutDraft={scoutMine:[],scoutTheirs:[],scoutMyBans:[],scoutTheirBans:[]};scoutTeamFilter="";scoutForm={date:new Date().toISOString().slice(0,10),event:"",team:"",opponent:"",map:"",score:"2-0"};save();render()}};
 $("#ex").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:"application/json"}));a.download="bs-analyst-backup.json";a.click()};
 $("#im").onclick=()=>$("#fi").click();
 $("#fi").onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!d.teams)throw 0;if(confirm("Esto reemplaza los datos actuales. ¿Continuar?")){S=d;save();render()}}catch{alert("Archivo no válido")}};
