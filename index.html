@@ -82,7 +82,20 @@ tbody tr:hover{background:#1a22352e}
 .analysis-ban-name{font-size:11px;font-weight:700;overflow-wrap:anywhere}
 .analysis-ban-count{grid-column:1/-1;text-align:center;border-top:1px solid var(--line);padding-top:5px;font-size:12px}
 .analysis-match-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.analysis-match-card{border:1px solid var(--line);border-radius:10px;padding:10px;background:#171f32;break-inside:avoid}
+.analysis-match-history-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));align-items:start}
+.analysis-match-card{min-width:0;border:1px solid var(--line);border-radius:10px;padding:0;background:#171f32;break-inside:avoid}
+.analysis-match-details>summary{list-style:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px;cursor:pointer}
+.analysis-match-details>summary::-webkit-details-marker{display:none}
+.analysis-match-details>summary:hover{background:#ffffff08}
+.analysis-match-index{align-self:start;padding:4px 6px;border-radius:5px;background:#2c3b5c;color:#f5c842;font-size:10px;font-weight:850;white-space:nowrap}
+.analysis-match-summary-main{display:grid;min-width:0;gap:2px}
+.analysis-match-summary-main strong{font-size:12px;overflow-wrap:anywhere}
+.analysis-match-summary-main span{font-size:10px;color:var(--m);overflow-wrap:anywhere}
+.analysis-match-summary-main .analysis-match-summary-map{display:flex;align-items:center;gap:5px;color:#cad5e9;font-weight:700}
+.analysis-match-summary-map img{width:36px;height:24px;object-fit:cover;border:1px solid var(--line);background:#0b1020}
+.analysis-match-expand{grid-column:2/-1;color:var(--b);font-size:10px;font-weight:700}
+.analysis-match-details[open]>summary{border-bottom:1px solid var(--line)}
+.analysis-match-expanded{padding:9px}
 .analysis-match-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:7px;margin-bottom:7px}
 .analysis-match-head h3{margin:0;font-size:13px;overflow-wrap:anywhere}
 .analysis-match-head p{margin:3px 0 0;font-size:11px}
@@ -266,6 +279,15 @@ tbody tr:hover{background:#1a22352e}
  .analysis-report .analysis-rate.good{color:#16834f!important}
  .analysis-report .analysis-rate.mid{color:#9a7100!important}
  .analysis-report .analysis-rate.bad{color:#bd2d43!important}
+ .analysis-match-history-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .analysis-match-card{background:#fff!important;border-color:#aeb8b1}
+ .analysis-match-details:not([open])>.analysis-match-expanded{display:block!important}
+ .analysis-match-details>summary{cursor:default;border-bottom:1px solid #d6dbe3}
+ .analysis-match-index{background:#e8eee9;color:#193e2f}
+ .analysis-match-summary-main span,.analysis-match-summary-main .analysis-match-summary-map{color:#344054!important}
+ .analysis-match-expand{display:none}
+ .analysis-match-expanded{padding:6px}
+ .analysis-match-field{background:#fff!important;color:#101827!important}
  .analysis-report .w{color:#16834f!important}.analysis-report .l{color:#bd2d43!important}
  .analysis-report h2{break-after:avoid}
  .analysis-report .analysis-section{break-inside:auto}
@@ -300,10 +322,14 @@ tbody tr:hover{background:#1a22352e}
  .scout-history-head h3{font-size:9px}
  .scout-history-head p{font-size:8px}
  .analysis-match-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
- .analysis-match-card{padding:6px;background:#fff!important;border-color:#c9d0db}
- .analysis-match-head{border-color:#d6dbe3;padding-bottom:4px;margin-bottom:4px}
- .analysis-match-head h3{font-size:10px}
- .analysis-match-head p{font-size:9px}
+ .analysis-match-history-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))}
+ .analysis-match-card{background:#fff!important;border-color:#c9d0db}
+ .analysis-match-details>summary{gap:5px;padding:6px}
+ .analysis-match-index{font-size:8px;padding:3px 4px}
+ .analysis-match-summary-main strong{font-size:9px}
+ .analysis-match-summary-main span,.analysis-match-expand{font-size:8px}
+ .analysis-match-summary-map img{width:28px;height:20px}
+ .analysis-match-expanded{padding:6px}
  .analysis-match-fields{gap:4px}
  .analysis-match-field{font-size:9px;padding:4px;border-color:#d6dbe3}
  .analysis-match-field b{font-size:8px;color:#596579!important}
@@ -542,14 +568,15 @@ function vAnalysis(){
  const goalList=T().goals||[];
  const goalTable=`<table class="excel-table analysis-goal-table"><thead><tr><th>Objetivo de mejora</th><th>Responsable</th><th>Fecha objetivo</th><th>Estado</th><th>Acción</th></tr></thead><tbody>${goalList.map(g=>`<tr><td>${esc(g.text)}</td><td>${esc(g.owner||"Equipo")}</td><td class="excel-num">${esc(g.due||"—")}</td><td>${g.done?"✅ Completado":"🟡 En curso"}</td><td><button data-goal-toggle="${esc(g.id)}">${g.done?"Reabrir":"Completar"}</button> <button data-goal-delete="${esc(g.id)}">Eliminar</button></td></tr>`).join("")||`<tr><td colspan="5">Aún no hay objetivos; añade una acción concreta para el equipo o un jugador.</td></tr>`}</tbody></table>`;
  const recent=series.slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
- const log=recent.map(s=>{
+ const log=recent.map((s,matchIndex)=>{
   const [sw,sl]=seriesScore(s),games=Array.isArray(s.games)?s.games:[s],draft=s.draft||games[0]||{};
   const drafts=s.draft?[s.draft]:[...new Map(games.map(g=>{const d={map:g.map,mode:g.mode,mine:g.mine||[],theirs:g.theirs||[],myBans:g.myBans||[],theirBans:g.theirBans||[]};return[JSON.stringify(d),d]})).values()];
   const ownBans=s.draft?.myBans??(s.games||[]).flatMap(g=>g.myBans||[]),oppBans=s.draft?.theirBans??(s.games||[]).flatMap(g=>g.theirBans||[]);
   const mapLines=drafts.map(d=>`<div class="analysis-match-map">${mapImg(d.map)?`<img src="${mapImg(d.map)}" alt="${esc(d.map)}">`:""}<span><b>${esc(d.map||"Mapa sin registrar")}</b><br><span class="m">${esc(ES[d.mode||modeOf(d.map)]||d.mode||modeOf(d.map))}</span></span></div>`).join("");
   const brawlerLines=key=>drafts.map(d=>`<div class="analysis-match-roster">${(d[key]||[]).map(n=>`<span class="analysis-match-brawler">${brImg(n)?`<img src="${brImg(n)}" alt="${esc(n)}">`:""}${esc(n)}</span>`).join("")||"—"}</div>`).join("");
   const banImages=names=>[...new Set(names)].map(n=>`<span class="analysis-match-brawler">${brImg(n)?`<img src="${brImg(n)}" alt="${esc(n)}">`:""}${esc(n)}</span>`).join("")||"—";
-  return `<article class="analysis-match-card"><div class="analysis-match-head"><div><h3>${esc(s.rival||"Rival sin registrar")}</h3><p class="m">${esc(s.date||"—")}${s.event?` · ${esc(s.event)}`:""}</p></div><b class="analysis-rate ${sw*2>sw+sl?"good":sw*2===sw+sl?"mid":"bad"}">${sw}-${sl}</b></div><div class="analysis-match-fields"><div class="analysis-match-field"><b>Mapa / modo</b>${mapLines}</div><div class="analysis-match-field"><b>Marcador</b>${sw} ganados · ${sl} perdidos</div><div class="analysis-match-field"><b>Nuestros picks</b>${brawlerLines("mine")}</div><div class="analysis-match-field"><b>Picks rival</b>${brawlerLines("theirs")}</div><div class="analysis-match-field"><b>Nuestros bans</b><div class="analysis-match-roster">${banImages(ownBans)}</div></div><div class="analysis-match-field"><b>Bans rival</b><div class="analysis-match-roster">${banImages(oppBans)}</div></div>${s.notes?`<div class="analysis-match-field notes"><b>Notas</b>${esc(s.notes)}</div>`:""}</div>${prepHtml(s)}${reviewHtml(s)}${players.length?reviewForm(s):`<p class="analysis-prep">Añade jugadores arriba para empezar las evaluaciones.</p>`}</article>`;
+  const summaryMap=drafts[0]?.map||draft.map;
+  return `<article class="analysis-match-card"><details class="analysis-match-details"><summary><span class="analysis-match-index">PARTIDO ${matchIndex+1}</span><span class="analysis-match-summary-main"><strong>${esc(s.rival||"Rival sin registrar")}</strong><span>${esc(s.date||"—")}${s.event?` · ${esc(s.event)}`:""}</span><span class="analysis-match-summary-map">${mapImg(summaryMap)?`<img src="${mapImg(summaryMap)}" alt="">`:""}${esc(summaryMap||"Mapa sin registrar")}</span></span><b class="analysis-rate ${sw*2>sw+sl?"good":sw*2===sw+sl?"mid":"bad"}">${sw}-${sl}</b><span class="analysis-match-expand">＋ Ver draft, bans y notas</span></summary><div class="analysis-match-expanded"><div class="analysis-match-fields"><div class="analysis-match-field"><b>Mapa / modo</b>${mapLines}</div><div class="analysis-match-field"><b>Marcador</b>${sw} ganados · ${sl} perdidos</div><div class="analysis-match-field"><b>Nuestros picks</b>${brawlerLines("mine")}</div><div class="analysis-match-field"><b>Picks rival</b>${brawlerLines("theirs")}</div><div class="analysis-match-field"><b>Nuestros bans</b><div class="analysis-match-roster">${banImages(ownBans)}</div></div><div class="analysis-match-field"><b>Bans rival</b><div class="analysis-match-roster">${banImages(oppBans)}</div></div>${s.notes?`<div class="analysis-match-field notes"><b>Notas</b>${esc(s.notes)}</div>`:""}</div>${prepHtml(s)}${reviewHtml(s)}${players.length?reviewForm(s):`<p class="analysis-prep">Añade jugadores arriba para empezar las evaluaciones.</p>`}</div></details></article>`;
  }).join("");
  const seriesWr=series.length?wr(w,series.length):"–";
  const filterSummary=[analysisFilters.from&&`desde ${analysisFilters.from}`,analysisFilters.to&&`hasta ${analysisFilters.to}`,analysisFilters.rival&&`rival: ${analysisFilters.rival}`,analysisFilters.map&&`mapa: ${analysisFilters.map}`,analysisFilters.event&&`torneo: ${analysisFilters.event}`].filter(Boolean).join(" · ")||"Todos los registros";
@@ -565,7 +592,7 @@ function vAnalysis(){
  <section class="card analysis-section"><h2>👥 Seguimiento individual</h2><div class="analysis-goal-form"><input id="analysis-player-name" placeholder="Nombre del jugador"><button data-player-add>Añadir jugador</button><span class="m">${players.length} jugadores en seguimiento</span></div>${reviewTable}</section>
  <section class="card analysis-section"><h2>🎯 Plan de mejora</h2><div class="analysis-goal-form"><input id="analysis-goal-text" placeholder="Acción concreta de mejora"><select id="analysis-goal-owner"><option value="">Equipo</option>${playerOptions}</select><input id="analysis-goal-due" type="date"><button data-goal-add>Añadir objetivo</button></div>${goalTable}</section>
  <section class="card analysis-section"><h2>Historial de bans · por partido</h2><div class="analysis-match-grid"><div><h3>🚫 Bans de nuestro equipo</h3>${banGrid(matchStats("myBans"))}</div><div><h3>🛡️ Bans que recibimos</h3>${banGrid(matchStats("theirBans"))}</div></div></section>
- <section class="card analysis-section"><h2>Detalle de todos los partidos</h2><div class="analysis-match-grid">${log}</div></section>
+ <section class="card analysis-section"><h2>Detalle de partidos <span class="m">· ${series.length} · numerados del más reciente al más antiguo</span></h2><div class="analysis-match-grid analysis-match-history-grid">${log}</div></section>
  </div>`;
 }
 function banTable(ms){
